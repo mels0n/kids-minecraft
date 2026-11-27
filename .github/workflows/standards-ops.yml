@@ -1,0 +1,63 @@
+name: Code Standards (Ops)
+
+# Mechanical enforcement for compose, shell and YAML config repos (the ops
+# profile). These are FAILING gates, not advisory: a rule nobody has seen fail
+# is a rule nobody knows is wired up.
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    types: [opened, synchronize]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  standards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+
+    # A subproject in its own directory (a repo with one project per directory):
+    # run every step there by uncommenting this.
+    # defaults:
+    #   run:
+    #     working-directory: deploy
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Find files to check
+        id: find
+        run: |
+          sh_count=$(git ls-files -z -- '*.sh' | tr -cd '\0' | wc -c)
+          yaml_count=$(git ls-files -z -- '*.yml' '*.yaml' | tr -cd '\0' | wc -c)
+          echo "sh=$sh_count" >> "$GITHUB_OUTPUT"
+          echo "yaml=$yaml_count" >> "$GITHUB_OUTPUT"
+          if [ "$sh_count" -eq 0 ] && [ "$yaml_count" -eq 0 ]; then
+            echo "::warning::No tracked *.sh, *.yml or *.yaml files found. Nothing was checked; this is not a meaningful pass."
+          fi
+
+      - name: Shellcheck
+        if: steps.find.outputs.sh != '0'
+        run: git ls-files -z -- '*.sh' | xargs -0 -r shellcheck --
+
+      # A repo's own yamllint config wins; the relaxed preset is only the fallback.
+      - name: Yamllint
+        if: steps.find.outputs.yaml != '0'
+        run: |
+          pip install yamllint==1.38.0
+          if [ -f .yamllint ] || [ -f .yamllint.yaml ] || [ -f .yamllint.yml ]; then
+            git ls-files -z -- '*.yml' '*.yaml' | xargs -0 -r yamllint --
+          else
+            git ls-files -z -- '*.yml' '*.yaml' | xargs -0 -r yamllint -d relaxed --
+          fi

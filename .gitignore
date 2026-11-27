@@ -1,0 +1,30 @@
+# Local-only working files, never published with the project
+CLAUDE.md
+.claude/*
+!.claude/*.json
+.superpowers/
+docs/superpowers/
+scratch/
+memory/
+MEMORY.md
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+
+# Public repo: tool config and strategy working docs stay local
+.claude/*.json
+.claude/
+.impeccable/
+/briefs/
+/strategy/
+ACTION-PLAN.md
+*AUDIT-REPORT*.md
+*BLOG_STRATEGY.md
+*CONTENT_STRATEGY.md
+*SEO_STRATEGY.md
+*MARKETING_STRATEGY.md

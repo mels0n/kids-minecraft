@@ -1,0 +1,70 @@
+# Config for the Xbox Live broadcaster (MCXboxBroadcast standalone), placed at
+# <share-path>/minecraft/broadcaster/config.yml on the share and mounted at
+# /opt/app/config in the container. See docs/adr/0005 and docs/how-to/deploy.md.
+#
+# Schema source: MCXboxBroadcast/Broadcaster, core/src/main/java/com/rtm516/mcxboxbroadcast/
+# core/configs/CoreConfig.java (keys, defaults and comments) and ConfigLoader.java
+# (config version 9, the version this file is written for; build 165). The same keys are
+# what the program writes to config.yml on its first start. Changing a value later needs
+# a restart of the service.
+session:
+  # The server the broadcaster relays joins to. The server public name (a host name or address), so the relayed
+  # connection takes the same path as a player's.
+  remote-address: <server-address>
+  remote-port: "19132"
+
+  # Seconds between session updates. The program rejects anything below 20 (Xbox rate limit).
+  update-interval: 30
+
+  # The server speaks NetherNet (TCP 19132 signaling), not RakNet, so the UDP status
+  # query the broadcaster would otherwise send has nothing to answer it. The values in
+  # session-info below are broadcast instead.
+  query-server: false
+  config-fallback: true
+
+  session-info:
+    host-name: <server-name>
+    world-name: <server-name>
+    game-mode: Survival
+    players: 0
+    # Same as MAX_PLAYERS on the server (stack/minecraft.yml).
+    max-players: 8
+
+  hide-old-sessions: true
+
+  # Players connect over IPv4 only (the server's UDP port forward is IPv4).
+  allow-ipv6: false
+
+friend-sync:
+  # Seconds between friend list syncs (minimum 20).
+  update-interval: 60
+
+  # Accept every friend request. Joining is still gated by the server's allow list.
+  auto-friend: true
+
+  # Send an invite to a new friend straight away.
+  initial-invite: true
+
+  # The program has no separate auto-unfollow switch (it was removed in config version 5).
+  # Expiry is its equivalent: a friend who has not joined for `days` days is removed.
+  expiry:
+    enabled: true
+    days: 60
+    # Seconds between expiry checks.
+    check: 1800
+
+notifications:
+  enabled: false
+  webhook-url: ''
+  session-expired-message: |-
+    <!here> Xbox Session expired, sign in again to update it.
+
+    Use the following link to sign in: %s
+    Enter the code: %s
+  friend-restriction-message: '%s (%s) has restrictions in place that prevent them from being friends with our account.'
+
+debug-mode: false
+suppress-session-update-message: false
+
+# Do not change! The program migrates the file when this is behind its own version.
+config-version: 9

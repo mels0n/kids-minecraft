@@ -1,0 +1,156 @@
+# Minecraft Bedrock server: swarm service definition. Replace every <placeholder> except <public_ipv4>.
+#
+# This file describes what runs. It is applied with `docker service create`
+# (first time) and `docker service update` (changes), one service at a time on a
+# manager. It is NEVER applied with `docker stack deploy`: that re-resolves every
+# :latest image in the stack and restarts unrelated services. Keep this file in
+# step with the running service by hand after each update.
+#
+# The executable form of the create command is stack/minecraft-service-create.sh.
+# It is identical to this command (a test compares them):
+#
+# docker service create \
+#   --name minecraft \
+#   --replicas 1 \
+#   --network mc_dmz \
+#   --dns '<dns-server-1>' --dns '<dns-server-2>' \
+#   --constraint 'node.labels.fastdisk==true' \
+#   --reserve-cpu 2 --reserve-memory 3G --limit-memory 4G \
+#   --stop-grace-period 300s \
+#   --restart-condition any --restart-delay 30s \
+#   --log-opt max-size=10m --log-opt max-file=3 \
+#   --update-order stop-first --update-failure-action rollback \
+#   --rollback-order stop-first \
+#   --read-only \
+#   --cap-drop ALL --cap-add CHOWN --cap-add SETUID --cap-add SETGID --cap-add SETPCAP \
+#   --entrypoint '/bin/bash /opt/mc-supervisor/mc-supervisor.sh' \
+#   --env EULA=TRUE --env VERSION=LATEST --env 'SERVER_NAME=<server-name>' \
+#   --env GAMEMODE=survival --env DIFFICULTY=easy --env ALLOW_CHEATS=false \
+#   --env ALLOW_LIST=true --env ONLINE_MODE=true --env MAX_PLAYERS=8 \
+#   --env LEVEL_NAME=world --env SERVER_PORT=19132 \
+#   --env 'SERVER_UDP_PORTS=<public_ipv4>:19140-19147:19140-19147' \
+#   --env TZ=UTC --env MC_UID=1000 --env MC_GID=1000 \
+#   --mount type=volume,source=mc_data,target=/data \
+#   --mount 'type=bind,source=<share-path>/minecraft/backups,target=/backups' \
+#   --mount 'type=bind,source=<share-path>/minecraft/control,target=/control' \
+#   --mount 'type=bind,source=<share-path>/scripts/minecraft,target=/opt/mc-supervisor,readonly' \
+#   --mount type=tmpfs,target=/tmp,tmpfs-size=67108864 \
+#   --health-cmd 'curl -fsS -m 5 -o /dev/null http://127.0.0.1:19132/v1/join' \
+#   --health-interval 30s --health-timeout 10s --health-retries 3 --health-start-period 15m \
+#   itzg/minecraft-bedrock-server:latest
+#
+# Hardening notes (the reasoning is in docs/adr/0004):
+# - Networking: macvlan mc_dmz only. No overlay, no published ports, so the task has
+#   no ingress or gateway-bridge leg and every path in or out crosses the firewall.
+# - Capabilities: all dropped except CHOWN, SETUID, SETGID and SETPCAP. The supervisor
+#   starts as root for two steps only: chown of the empty data volume (Docker resets an
+#   empty named volume's ownership to the image's root-owned /data on every mount, so
+#   a non-root start cannot write to it) and the setpriv switch to MC_UID:MC_GID.
+#   SETPCAP lets setpriv empty the bounding set. After the switch the process holds no
+#   capabilities and cannot regain any (CapEff, CapPrm and CapBnd are all empty).
+# - no-new-privileges: the swarm service API has no security-opt option, so the
+#   supervisor applies the same kernel flag itself (setpriv --no-new-privs). It is
+#   inherited by the server and every child.
+# - read-only root filesystem: works. The image writes only under /data (HOME and TMPDIR
+#   are both under /data); /tmp is a small tmpfs for anything that uses the default.
+# - No docker socket, no host paths beyond the three binds above.
+# - Stop grace 300s: MC_STOP_TIMEOUT (90s) + resuming a hold in progress (a few seconds) +
+#   the cold backup of the stopped world + margin. See docs/adr/0003.
+# - DNS: two resolvers of your choice (<dns-server-1>, <dns-server-2>); the network must allow them from this service.
+#
+# SERVER_UDP_PORTS: the image replaces <public_ipv4> with the address reported by
+# api.ipify.org at start. The range on each side of the second colon must have the
+# same length; one UDP port is needed per player (MAX_PLAYERS 8 -> 8 ports).
+
+version: "3.8"
+
+services:
+  minecraft:
+    image: itzg/minecraft-bedrock-server:latest
+    entrypoint: ["/bin/bash", "/opt/mc-supervisor/mc-supervisor.sh"]
+    environment:
+      EULA: "TRUE"
+      VERSION: LATEST
+      SERVER_NAME: "<server-name>"
+      GAMEMODE: survival
+      DIFFICULTY: easy
+      ALLOW_CHEATS: "false"
+      ALLOW_LIST: "true"
+      ONLINE_MODE: "true"
+      MAX_PLAYERS: "8"
+      LEVEL_NAME: world
+      SERVER_PORT: "19132"
+      SERVER_UDP_PORTS: "<public_ipv4>:19140-19147:19140-19147"
+      TZ: UTC
+      MC_UID: "1000"
+      MC_GID: "1000"
+    dns:
+      - "<dns-server-1>"
+      - "<dns-server-2>"
+    networks:
+      - mc_dmz
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - SETPCAP
+    stop_grace_period: 300s
+    volumes:
+      - type: volume
+        source: mc_data
+        target: /data
+      - type: bind
+        source: <share-path>/minecraft/backups
+        target: /backups
+      - type: bind
+        source: <share-path>/minecraft/control
+        target: /control
+      - type: bind
+        source: <share-path>/scripts/minecraft
+        target: /opt/mc-supervisor
+        read_only: true
+      - type: tmpfs
+        target: /tmp
+        tmpfs:
+          size: 67108864
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -m 5 -o /dev/null http://127.0.0.1:19132/v1/join"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15m
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.fastdisk == true
+      resources:
+        reservations:
+          cpus: "2"
+          memory: 3G
+        limits:
+          memory: 4G
+      restart_policy:
+        condition: any
+        delay: 30s
+      update_config:
+        parallelism: 1
+        order: stop-first
+        failure_action: rollback
+      rollback_config:
+        parallelism: 1
+        order: stop-first
+
+networks:
+  mc_dmz:
+    external: true
+
+volumes:
+  mc_data: {}

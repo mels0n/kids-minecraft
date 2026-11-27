@@ -1,0 +1,74 @@
+# Xbox Live broadcaster for the Minecraft server: swarm service definition. Replace every <placeholder>.
+#
+# It signs in to one Xbox account and advertises the server in that account's friends'
+# Friends tab (MCXboxBroadcast standalone). Players add the account as a friend and join
+# from the tab; the server's allow list still decides who gets in.
+#
+# This file describes what runs. It is applied with `docker service create` (first time)
+# and `docker service update` (changes), one service at a time on a manager. It is NEVER
+# applied with `docker stack deploy`: that re-resolves every :latest image in the stack and
+# restarts unrelated services. Keep this file in step with the running service by hand
+# after each update.
+#
+# The executable form of the create command is stack/broadcaster-service-create.sh.
+# It is identical to this command (a test compares them):
+#
+# docker service create \
+#   --name minecraft-broadcaster \
+#   --replicas 1 \
+#   --dns '<dns-server-1>' --dns '<dns-server-2>' \
+#   --limit-memory 512M \
+#   --restart-condition any --restart-delay 30s \
+#   --log-opt max-size=10m --log-opt max-file=3 \
+#   --update-order stop-first --update-failure-action rollback \
+#   --rollback-order stop-first \
+#   --cap-drop ALL \
+#   --mount 'type=bind,source=<share-path>/minecraft/broadcaster,target=/opt/app/config' \
+#   ghcr.io/mcxboxbroadcast/standalone:latest
+#
+# Notes (the reasoning is in docs/adr/0005):
+# - Networking: no --network option and no published ports. The service only makes
+#   outbound connections (Xbox Live, and the server's public name). It is not on mc_dmz
+#   and not on any overlay shared with other services.
+# - Root filesystem is writable: the program unpacks a native SQLite library into /tmp
+#   and loads it, and a swarm tmpfs mount is always noexec, so a read-only root with a
+#   tmpfs /tmp fails at start (checked against the real image).
+# - Runs as the image's own user, uid and gid 1001, which must own the config directory.
+# - cap_drop ALL: the program needs no capability (checked against the real image).
+# - No placement constraint: the image is published for amd64 and arm64.
+# - The config directory holds the Xbox sign-in token (cache/). Treat it as a credential.
+# - DNS: two resolvers of your choice (<dns-server-1>, <dns-server-2>); the network must allow them from this service.
+
+version: "3.8"
+
+services:
+  minecraft-broadcaster:
+    image: ghcr.io/mcxboxbroadcast/standalone:latest
+    dns:
+      - "<dns-server-1>"
+      - "<dns-server-2>"
+    cap_drop:
+      - ALL
+    volumes:
+      - type: bind
+        source: <share-path>/minecraft/broadcaster
+        target: /opt/app/config
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          memory: 512M
+      restart_policy:
+        condition: any
+        delay: 30s
+      update_config:
+        parallelism: 1
+        order: stop-first
+        failure_action: rollback
+      rollback_config:
+        parallelism: 1
+        order: stop-first
