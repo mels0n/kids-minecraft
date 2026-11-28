@@ -10,7 +10,7 @@
 # as MC_UID:MC_GID with no-new-privs. Everything else runs unprivileged.
 set -Eeuo pipefail
 
-MC_SUPERVISOR_VERSION="v2026.11.28-1"
+MC_SUPERVISOR_VERSION="v2026.11.28-2"
 export LC_ALL=C
 
 #######################################################################################################################
@@ -154,7 +154,7 @@ write_gen() { # archive-name
 
 # Integrity of one archive: unzips cleanly, holds db/CURRENT and level.dat, no unsafe member paths.
 verify_archive() { # file
-  local f=$1 listing
+  local f=$1 listing modes
   VERIFY_ERR=""
   if ! timeout "$MC_VERIFY_TIMEOUT" unzip -tqq "$f" >/dev/null 2>&1; then
     VERIFY_ERR="archive failed the zip integrity test"
@@ -168,7 +168,11 @@ verify_archive() { # file
     VERIFY_ERR="archive has unsafe member paths"
     return 1
   fi
-  if grep -q '^l' < <(timeout "$MC_VERIFY_TIMEOUT" unzip -Z "$f" 2>/dev/null); then
+  if ! modes=$(timeout "$MC_VERIFY_TIMEOUT" unzip -Z "$f" 2>/dev/null); then
+    VERIFY_ERR="cannot read archive entry modes"
+    return 1
+  fi
+  if grep -q '^l' <<<"$modes"; then
     VERIFY_ERR="archive holds symbolic links"
     return 1
   fi
@@ -249,7 +253,8 @@ world_is_stale() {
   STALE_BY="" STALE_FLOOR=""
   gen=""
   [[ ! -f $MC_GEN_FILE ]] || gen=$(head -n1 "$MC_GEN_FILE")
-  if [[ $gen != "$MC_LEVEL_NAME"-* && $gen != "$MC_LEVEL_NAME".* ]]; then
+  local marker_re="^${MC_LEVEL_NAME}(-[0-9]{8}T[0-9]{6}Z)?\.mcworld$"
+  if [[ ! $gen =~ $marker_re ]]; then
     warn "restore: no usable generation marker for the local world; keeping it"
     return 1
   fi

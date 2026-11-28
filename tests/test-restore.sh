@@ -254,4 +254,50 @@ assert_true "local world untouched" same_level "$W_OLD"
 printf 'garbage\n' >"$MC_GEN_FILE"
 assert_true "garbage marker: local world kept" restore_world
 assert_true "local world still untouched" same_level "$W_OLD"
+
+# The marker must be exactly this level's archive name (same shape as list_backups/list_seeds).
+reset
+bk $NEW "$W_NEW"
+local_old
+printf 'myworld-junk\n' >"$MC_GEN_FILE"
+assert_true "marker 'myworld-junk': treated as no marker, local world kept" restore_world
+assert_true "local world untouched by a junk marker" same_level "$W_OLD"
+printf 'myworld.mcworld.bak\n' >"$MC_GEN_FILE"
+assert_true "marker with a suffix: local world kept" restore_world
+assert_true "local world untouched by a suffixed marker" same_level "$W_OLD"
+printf 'myworld.mcworld\n' >"$MC_GEN_FILE"
+assert_true "a seed marker (no timestamp) is a valid marker: newer archive restored" restore_world
+assert_true "and the newer archive is restored" same_level "$W_NEW"
+
+# Level-prefix collision: level "my" must not accept a marker of level "my-world".
+export LEVEL_NAME=my
+load_config
+reset
+make_backup "$MC_BACKUPS" my-20261126T110000Z.mcworld "$W_NEW"
+mkdir -p "$WORLD_DIR"
+cp -R "$W_OLD"/. "$WORLD_DIR"/
+printf 'my-world-20200101T000000Z.mcworld\n' >"$MC_GEN_FILE"
+assert_true "level 'my' ignores a marker of level 'my-world'" restore_world
+assert_true "and keeps its local world" same_level "$W_OLD"
+printf 'my-20200101T000000Z.mcworld\n' >"$MC_GEN_FILE"
+assert_true "level 'my' with its own marker restores the newer archive" restore_world
+assert_true "the newer archive is restored" same_level "$W_NEW"
+export LEVEL_NAME=myworld
+load_config
+
+# verify_archive fails safe when listing the entry modes fails or times out.
+reset
+perl "$MC_ZIP" "$SB/good.zip" "$W_NEW"
+assert_true "control: a good archive verifies" verify_archive "$SB/good.zip"
+# shellcheck disable=SC2329
+timeout() {
+  if [[ ${2:-} == unzip && ${3:-} == -Z ]]; then return "${UNZIP_Z_RC:-1}"; fi
+  command timeout "$@"
+}
+UNZIP_Z_RC=1
+assert_false "unzip -Z failing makes verification fail" verify_archive "$SB/good.zip"
+assert_eq "with a clear reason" "cannot read archive entry modes" "$VERIFY_ERR"
+UNZIP_Z_RC=124
+assert_false "unzip -Z timing out makes verification fail" verify_archive "$SB/good.zip"
+unset -f timeout
 t_finish

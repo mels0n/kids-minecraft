@@ -30,7 +30,8 @@ The container entrypoint (`scripts/mc-supervisor.sh`) owns the world's lifecycle
   (the service moved from node A to B and back to A), the local world is moved aside to
   `worlds/.stale-<time>` and the newer archive is restored; if the restore fails, the local
   world is put back. A marker at or past the share's newest archive, or a missing or unrecognised marker (one
-  that does not start with the level name), keeps the local world. Only archives newer than the
+  that is not exactly `<level>-YYYYMMDDTHHMMSSZ.mcworld` or `<level>.mcworld` for this level, the
+  same shape the backup and seed listings accept), keeps the local world. Only archives newer than the
   marker are tried; if none extracts, the local world and marker are left as they were. After
   a successful stale restore only the newest `worlds/.stale-*` copy is kept. Only when the share has no backups at all
   and a seed world exists is the seed restored (first boot). The whole step has a time budget.
