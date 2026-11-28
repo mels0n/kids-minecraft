@@ -10,7 +10,7 @@
 # as MC_UID:MC_GID with no-new-privs. Everything else runs unprivileged.
 set -Eeuo pipefail
 
-MC_SUPERVISOR_VERSION="v2026.11.28-2"
+MC_SUPERVISOR_VERSION="v2026.11.28-3"
 export LC_ALL=C
 
 #######################################################################################################################
@@ -127,13 +127,20 @@ list_backups() { # dir
   done | sort -r
 }
 
+# True when a name is one of this level's archive names: <level>.mcworld, optionally with a
+# timestamp. The one definition of that shape (seed listing and generation marker use it).
+is_level_archive_name() { # name
+  local re="^${MC_LEVEL_NAME}(-[0-9]{8}T[0-9]{6}Z)?\.mcworld$"
+  [[ $1 =~ $re ]]
+}
+
 # Seed archives: <level>.mcworld, optionally with a timestamp. Newest first.
 list_seeds() { # dir
-  local f re="^${MC_LEVEL_NAME}(-[0-9]{8}T[0-9]{6}Z)?\.mcworld$"
+  local f
   for f in "$1"/*.mcworld; do
     [[ -f $f ]] || continue
     f=${f##*/}
-    [[ $f =~ $re ]] && printf '%s\n' "$f"
+    if is_level_archive_name "$f"; then printf '%s\n' "$f"; fi
   done | sort -r
 }
 
@@ -253,8 +260,7 @@ world_is_stale() {
   STALE_BY="" STALE_FLOOR=""
   gen=""
   [[ ! -f $MC_GEN_FILE ]] || gen=$(head -n1 "$MC_GEN_FILE")
-  local marker_re="^${MC_LEVEL_NAME}(-[0-9]{8}T[0-9]{6}Z)?\.mcworld$"
-  if [[ ! $gen =~ $marker_re ]]; then
+  if ! is_level_archive_name "$gen"; then
     warn "restore: no usable generation marker for the local world; keeping it"
     return 1
   fi
